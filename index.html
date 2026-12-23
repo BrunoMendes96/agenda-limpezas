@@ -202,7 +202,7 @@ const views={
     <h2>Nova despesa</h2><form id="exp">${field('O quê','what','text','','required')}${field('Dia','date','date',iso(new Date()),'required')}${field('Valor (€)','value','number','','required min="0" step="0.01"')}<button class="on">Guardar</button></form>
     <h2>Movimentos</h2>${moves.map(([d,n,v,i])=>`<div class="card move"><span>${esc(d.split('-').reverse().join('/'))} · ${esc(n)} <b>${eur(v)}</b></span>${i===undefined?'':`<button class="del" data-a="delexp" data-i="${i}">Apagar</button>`}</div>`).join('')||'<small>Sem movimentos</small>'}`;
   },
-  Cópia(){return '<h2>Cópia de segurança</h2><p>'+(SB_URL?'Os dados ficam na sua conta.':'Os dados ficam só neste aparelho e navegador.')+' Guarde uma cópia todas as semanas.</p><div class="row"><button data-a="export">Guardar cópia</button><label>Repor cópia<input type="file" id="import" accept=".json"></label>'+(SB_URL?'<button data-a="logout">Sair</button>':'')+'</div>'}
+  Conta(){return (SB_URL?`<h2>Mudar palavra-passe</h2><form id="pw">${field('Nova palavra-passe','p1','password','','required minlength="8" autocomplete="new-password"')}${field('Repetir','p2','password','','required minlength="8" autocomplete="new-password"')}<button class="on">Mudar</button></form>`:'')+'<h2>Cópia de segurança</h2><p>'+(SB_URL?'Os dados ficam na sua conta.':'Os dados ficam só neste aparelho e navegador.')+' Guarde uma cópia todas as semanas.</p><div class="row"><button data-a="export">Guardar cópia</button><label>Repor cópia<input type="file" id="import" accept=".json"></label>'+(SB_URL?'<button data-a="logout">Sair</button>':'')+'</div>'}
 };
 function render(){
   if(SB_URL&&!ses){nav.innerHTML='';main.innerHTML=`<h2>Entrar</h2><form id="login">${field('Email','email','email','','required autocomplete="username"')}${field('Palavra-passe','password','password','','required autocomplete="current-password"')}<button class="on">Entrar</button></form>`;return}
@@ -238,6 +238,12 @@ addEventListener('submit',async e=>{
   if(e.target.id==='login'){
     try{if(!await token('password',f))return alert('Email ou palavra-passe errados.')}catch{return alert('Sem ligação à internet.')}
     render();return sync();
+  }
+  if(e.target.id==='pw'){
+    if(f.p1!==f.p2)return alert('As duas palavras-passe não são iguais.');
+    try{await call('/auth/v1/user',{method:'PUT',body:JSON.stringify({password:f.p1})})}
+    catch{return alert('Não foi possível mudar. Use uma palavra-passe diferente da atual, ou saia, entre de novo e repita.')}
+    e.target.reset();delete e.target.dataset.typed;return alert('Palavra-passe mudada.');
   }
   if(e.target.id==='exp'){db.expenses.push(f);month=f.date.slice(0,7)}
   else{
