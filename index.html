@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Limpezas">
+<title>Agenda de Limpezas</title>
+<style>
+:root{--b:#1d4f91;--l:#eef3f9;--t:#1b2430;--m:#5d6b7c}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,sans-serif;color:var(--t);background:var(--l)}
+header,main{max-width:760px;margin:auto;padding:12px}
+h1{font-size:1.3rem;margin:4px 0}
+h2{font-size:1rem;margin:18px 0 6px}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,input,select,.btn{font:inherit;min-height:44px;border-radius:8px;border:1px solid #b9c6d6;padding:6px 12px;background:#fff;color:var(--t)}
+button,.btn{cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.on{background:var(--b);border-color:var(--b);color:#fff}
+.card{background:#fff;border-radius:10px;padding:10px 12px;margin:6px 0;border-left:5px solid #d08a00}
+.card.ok{border-color:var(--b)}.card.pago{border-color:#1e7d46}
+.card small{color:var(--m);display:block}
+.warn{color:#a4262c;font-weight:600}
+form{background:#fff;border-radius:10px;padding:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+label{font-size:.85rem;color:var(--m);display:grid;gap:2px}
+.tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.tot div{background:#fff;border-radius:10px;padding:10px}.tot b{display:block;font-size:1.3rem}
+</style>
+</head>
+<body>
+<header>
+<h1>Agenda de Limpezas</h1>
+<nav id="nav"></nav>
+</header>
+<main id="main"></main>
+<script>
+const KEY='agenda-limpezas-v1';
+let db={jobs:[],clients:{},expenses:[]};
+try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){alert('Não consegui ler os dados guardados. Importe a última cópia.')}
+let tab='Semana',week=monday(new Date()),month=iso(new Date()).slice(0,7),editing=null;
+
+function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}
+function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function day(s,n){const d=new Date(s+'T12:00');d.setDate(d.getDate()+n);return iso(d)}
+function monday(d){return day(iso(d),-((d.getDay()+6)%7))}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}
+function eur(n){return Number(n||0).toLocaleString('pt-PT',{style:'currency',currency:'EUR'})}
+function nice(s){return new Date(s+'T12:00').toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'short'})}
+function clash(a,list){return list.some(b=>b!==a&&b.id!==a.id&&b.date===a.date&&b.who.trim().toLowerCase()===a.who.trim().toLowerCase()&&a.start<b.end&&b.start<a.end)}
+function copyWeek(jobs,from,to){
+  const inWeek=(j,w)=>j.date>=w&&j.date<day(w,7);
+  const have=new Set(jobs.filter(j=>inWeek(j,to)).map(j=>j.date+j.start+j.client+j.who));
+  return jobs.filter(j=>inWeek(j,from)).map(j=>({...j,id:newId(),date:day(j.date,7),status:'por',paidOn:''})).filter(j=>!have.has(j.date+j.start+j.client+j.who));
+}
+function totals(d,m){
+  const sum=a=>a.reduce((s,x)=>s+Number(x.value||0),0);
+  const got=sum(d.jobs.filter(j=>j.status==='pago'&&j.paidOn.startsWith(m)));
+  const out=sum(d.expenses.filter(e=>e.date.startsWith(m)));
+  const due=sum(d.jobs.filter(j=>j.status!=='pago'&&j.date.startsWith(m)&&j.date<=iso(new Date())));
+  return{got,out,due,net:got-out};
+}
+// vazio = modo local; preenchido = dados guardados na conta (Supabase)
+let SB_URL='https://gejxxoegbljbvduczonb.supabase.co',SB_KEY='sb_publishable_1-CdrzwG1xpsxfH7rIBKfQ_kn7uLNIz';
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+let ses=read(KEY+'-s',null),meta=read(KEY+'-m',{v:0,dirty:false}),net='',queue=Promise.resolve();
+const empty=()=>({jobs:[],clients:{},expenses:[]});
+function keep(){
+  try{localStorage.setItem(KEY,JSON.stringify(db));localStorage.setItem(KEY+'-m',JSON.stringify(meta))}
+  catch(e){alert('Não foi possível guardar. Exporte já uma cópia.')}
+}
+async function token(type,body){
+  const r=await fetch(SB_URL+'/auth/v1/token?grant_type='+type,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){if(r.status<500&&type==='refresh_token'){ses=null;localStorage.removeItem(KEY+'-s')}return false}
+  const d=await r.json();ses={access_token:d.access_token,refresh_token:d.refresh_token,user:d.user.id};
+  localStorage.setItem(KEY+'-s',JSON.stringify(ses));return true;
+}
+async function call(path,opt={},retry=true){
+  const r=await fetch(SB_URL+path,{...opt,headers:{apikey:SB_KEY,Authorization:'Bearer '+ses.access_token,'Content-Type':'application/json',Prefer:'return=representation'}});
+  if(r.status===401&&retry&&await token('refresh_token',{refresh_token:ses.refresh_token}))return call(path,opt,false);
+  if(!r.ok)throw new Error(r.status);
+  return r.json();
+}
+function sync(){return queue=queue.then(doSync)}
+async function doSync(){
+  if(!SB_URL||!ses)return;
+  const before=JSON.stringify([db,net]);
+  try{
+    const [row]=await call('/rest/v1/agenda?select=data,version');
+    const rv=row?row.version:0;
+    if(rv!==meta.v){
+      // outro aparelho gravou primeiro: vale o da conta, e o que ficou por enviar não se perde
+      if(meta.dirty){localStorage.setItem(KEY+'-conflito',JSON.stringify(db));alert('Outro aparelho fez alterações. Mostro as dele; repita a sua última alteração.')}
+      db=row?row.data:empty();meta={v:rv,dirty:false};keep();
+    }else if(meta.dirty){
+      const sent=JSON.stringify(db),body=JSON.stringify({data:JSON.parse(sent),version:rv+1});
+      const res=await call('/rest/v1/agenda'+(row?'?version=eq.'+rv:''),{method:row?'PATCH':'POST',body});
+      if(res.length){meta={v:rv+1,dirty:JSON.stringify(db)!==sent};keep()}
+      if(meta.dirty)sync();
+    }
+    net='';
+  }catch(e){net='Sem ligação: as alterações ficam neste aparelho e seguem depois.'}
+  if(!ses||JSON.stringify([db,net])!==before)render();
+}
+function save(){
+  meta.dirty=true;keep();render();sync();
+}
+function wa(j){
+  let p=(db.clients[j.client]||'').replace(/\D/g,'');
+  if(p.length===9)p='351'+p;
+  const msg=`Olá ${j.client}! Confirmo a limpeza de ${nice(j.date)}, das ${j.start} às ${j.end}. Pode confirmar? Obrigada!`;
+  return 'https://wa.me/'+p+'?text='+encodeURIComponent(msg);
+}
+function card(j){
+  const label={por:'Por confirmar',ok:'Confirmada',pago:'Paga'}[j.status];
+  return `<div class="card ${j.status}"><b>${esc(j.start)}–${esc(j.end)} · ${esc(j.client)}</b>
+  <small>${esc(j.who)||'sem pessoa'} · ${eur(j.value)} · ${label}</small>
+  ${clash(j,db.jobs)?'<div class="warn">Atenção: horário sobreposto para a mesma pessoa</div>':''}
+  <div class="row">
+  ${j.status==='por'?`<a class="btn" target="_blank" rel="noopener" href="${wa(j)}">WhatsApp</a><button data-a="ok" data-id="${esc(j.id)}">Confirmou</button>`:''}
+  ${j.status!=='pago'?`<button data-a="pago" data-id="${esc(j.id)}">Recebi</button>`:''}
+  <button data-a="edit" data-id="${esc(j.id)}">Editar</button><button data-a="del" data-id="${esc(j.id)}">Apagar</button></div></div>`;
+}
+const field=(l,n,type,v,extra='')=>`<label>${l}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
+const views={
+  Semana(){
+    const j=db.jobs.find(x=>x.id===editing)||{date:iso(new Date()),start:'09:00',end:'13:00',client:'',who:'',value:''};
+    let h=`<div class="row"><button data-a="prev">‹ Anterior</button><button data-a="now">Hoje</button><button data-a="next">Seguinte ›</button><button data-a="copy">Copiar semana anterior</button></div>
+    <h2>${editing?'Editar limpeza':'Nova limpeza'}</h2><form id="job">
+    ${field('Cliente','client','text',j.client,'required list="cl"')}${field('Quem vai','who','text',j.who)}${field('Dia','date','date',j.date,'required')}
+    ${field('Das','start','time',j.start,'required')}${field('Às','end','time',j.end,'required')}${field('Valor (€)','value','number',j.value,'min="0" step="0.01"')}
+    <button class="on">Guardar</button></form><datalist id="cl">${Object.keys(db.clients).map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
+    for(let i=0;i<7;i++){
+      const d=day(week,i),list=db.jobs.filter(x=>x.date===d).sort((a,b)=>a.start.localeCompare(b.start));
+      h+=`<h2>${nice(d)}</h2>`+(list.map(card).join('')||'<small>Livre</small>');
+    }
+    return h;
+  },
+  Clientes(){
+    return '<h2>Telefones para o WhatsApp</h2>'+(Object.keys(db.clients).sort().map(c=>`<label class="card">${esc(c)}<input type="tel" data-client="${esc(c)}" value="${esc(db.clients[c])}" placeholder="9XX XXX XXX"></label>`).join('')||'<p>Os clientes aparecem aqui quando marcar a primeira limpeza.</p>');
+  },
+  Caixa(){
+    const t=totals(db,month);
+    const moves=[...db.jobs.filter(j=>j.status==='pago'&&j.paidOn.startsWith(month)).map(j=>[j.paidOn,j.client,j.value]),...db.expenses.filter(e=>e.date.startsWith(month)).map(e=>[e.date,e.what,-e.value])].sort();
+    return `<h2>Mês</h2><input type="month" id="month" value="${month}">
+    <div class="tot"><div>Recebido<b>${eur(t.got)}</b></div><div>Despesas<b>${eur(t.out)}</b></div><div>Saldo<b>${eur(t.net)}</b></div><div>Por receber<b>${eur(t.due)}</b></div></div>
+    <h2>Nova despesa</h2><form id="exp">${field('O quê','what','text','','required')}${field('Dia','date','date',iso(new Date()),'required')}${field('Valor (€)','value','number','','required min="0" step="0.01"')}<button class="on">Guardar</button></form>
+    <h2>Movimentos</h2>${moves.map(([d,n,v])=>`<div class="card">${esc(d.split('-').reverse().join('/'))} · ${esc(n)} <b>${eur(v)}</b></div>`).join('')||'<small>Sem movimentos</small>'}`;
+  },
+  Cópia(){return '<h2>Cópia de segurança</h2><p>'+(SB_URL?'Os dados ficam na sua conta.':'Os dados ficam só neste aparelho e navegador.')+' Guarde uma cópia todas as semanas.</p><div class="row"><button data-a="export">Guardar cópia</button><label>Repor cópia<input type="file" id="import" accept=".json"></label>'+(SB_URL?'<button data-a="logout">Sair</button>':'')+'</div>'}
+};
+function render(){
+  if(SB_URL&&!ses){nav.innerHTML='';main.innerHTML=`<h2>Entrar</h2><form id="login">${field('Email','email','email','','required autocomplete="username"')}${field('Palavra-passe','password','password','','required autocomplete="current-password"')}<button class="on">Entrar</button></form>`;return}
+  nav.innerHTML=Object.keys(views).map(v=>`<button data-tab="${v}" class="${v===tab?'on':''}">${v}</button>`).join('');
+  main.innerHTML=(net?`<p class="warn">${net}</p>`:'')+views[tab]();
+}
+addEventListener('click',e=>{
+  const t=e.target.closest('[data-tab],[data-a]');if(!t)return;
+  if(t.dataset.tab){tab=t.dataset.tab;editing=null;return render()}
+  const a=t.dataset.a,j=db.jobs.find(x=>x.id===t.dataset.id);
+  if(a==='prev'||a==='next'){week=day(week,a==='prev'?-7:7);return render()}
+  if(a==='now'){week=monday(new Date());return render()}
+  if(a==='copy'){const n=copyWeek(db.jobs,day(week,-7),week);if(!n.length)return alert('Não há nada novo para copiar.');db.jobs.push(...n)}
+  if(a==='ok')j.status='ok';
+  if(a==='pago'){j.status='pago';j.paidOn=iso(new Date())}
+  if(a==='edit'){editing=j.id;render();return scrollTo(0,0)}
+  if(a==='del'){if(!confirm('Apagar a limpeza de '+j.client+'?'))return;db.jobs=db.jobs.filter(x=>x!==j)}
+  if(a==='export'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));l.download='limpezas-'+iso(new Date())+'.json';l.click();return}
+  if(a==='logout'){
+    if(meta.dirty)return alert('Há alterações por enviar. Ligue-se à internet antes de sair.');
+    for(const k of ['','-s','-m','-conflito'])localStorage.removeItem(KEY+k);
+    db=empty();ses=null;meta={v:0,dirty:false};tab='Semana';return render();
+  }
+  save();
+});
+addEventListener('submit',async e=>{
+  e.preventDefault();
+  const f=Object.fromEntries(new FormData(e.target));
+  if(e.target.id==='login'){
+    try{if(!await token('password',f))return alert('Email ou palavra-passe errados.')}catch{return alert('Sem ligação à internet.')}
+    render();return sync();
+  }
+  if(e.target.id==='exp'){db.expenses.push(f);month=f.date.slice(0,7)}
+  else{
+    if(f.end<=f.start)return alert('A hora de saída tem de ser depois da entrada.');
+    f.client=f.client.trim();db.clients[f.client]??='';
+    const old=db.jobs.find(x=>x.id===editing);
+    if(old)Object.assign(old,f);else db.jobs.push({...f,id:newId(),status:'por',paidOn:''});
+    editing=null;week=monday(new Date(f.date+'T12:00'));
+  }
+  save();
+});
+addEventListener('change',async e=>{
+  const t=e.target;
+  if(t.id==='month'){month=t.value||month;render()}
+  if(t.dataset.client!==undefined){db.clients[t.dataset.client]=t.value;save()}
+  if(t.id==='import'&&t.files[0]){
+    try{
+      const d=JSON.parse(await t.files[0].text());
+      if(!Array.isArray(d.jobs)||!Array.isArray(d.expenses)||!d.clients)throw 0;
+      if(confirm('Substituir os dados atuais por esta cópia?')){db=d;save()}
+    }catch{alert('Ficheiro inválido.')}
+  }
+});
+function selfTest(){
+  const a={id:1,date:'2026-12-21',start:'09:00',end:'11:00',who:'Ana',client:'X',status:'pago',paidOn:'2026-12-21',value:'30'};
+  console.assert(clash(a,[{...a,id:2,start:'10:00',end:'12:00'}]),'sobreposição');
+  console.assert(!clash(a,[{...a,id:2,start:'11:00',end:'12:00'}]),'seguidas');
+  console.assert(copyWeek([a],'2026-12-21','2026-12-28')[0].date==='2026-12-28','copiar');
+  console.assert(totals({jobs:[a],expenses:[{date:'2026-12-22',value:'5'}]},'2026-12').net===25,'saldo');
+}
+selfTest();
+render();
+sync();
+addEventListener('online',sync);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+</script>
+</body>
+</html>
