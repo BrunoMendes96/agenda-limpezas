@@ -42,7 +42,8 @@ details form{border-radius:0 0 10px 10px}
 .tools{margin-top:8px;align-items:stretch}
 .tools details{flex:1;min-width:150px;margin:0}
 .tools details[open]{flex-basis:100%}
-.days{display:grid;gap:8px;margin-top:12px}
+.days{display:grid;gap:8px;margin-top:12px;align-items:start}
+.move{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .day{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
 .day h2{margin:2px 0}
 .day.empty{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -92,7 +93,8 @@ function monday(d){return day(iso(d),-((d.getDay()+6)%7))}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}
 function eur(n){return Number(n||0).toLocaleString('pt-PT',{style:'currency',currency:'EUR'})}
 function nice(s){return new Date(s+'T12:00').toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'short'})}
-function clash(a,list){return list.some(b=>b!==a&&b.id!==a.id&&b.date===a.date&&b.who.trim().toLowerCase()===a.who.trim().toLowerCase()&&a.start<b.end&&b.start<a.end)}
+function people(w){return String(w??'').toLowerCase().split(/[,;+&\/]| e /).map(p=>p.trim()).filter(Boolean)}
+function clash(a,list){const mine=people(a.who);return list.some(b=>b!==a&&b.id!==a.id&&b.date===a.date&&a.start<b.end&&b.start<a.end&&(mine.length?people(b.who).some(p=>mine.includes(p)):!people(b.who).length))}
 function copyWeek(jobs,from,to){
   const inWeek=(j,w)=>j.date>=w&&j.date<day(w,7);
   const have=new Set(jobs.filter(j=>inWeek(j,to)).map(j=>j.date+j.start+j.client+j.who));
@@ -153,7 +155,8 @@ function save(){
 function wa(j){
   let p=(db.clients[j.client]||'').replace(/\D/g,'');
   if(p.length===9)p='351'+p;
-  const msg=`Olá ${j.client}! Confirmo a limpeza de ${nice(j.date)}, das ${j.start} às ${j.end}. Pode confirmar? Obrigada!\nCMS Serviços de Limpeza`;
+  const when=`${nice(j.date)}, das ${j.start} às ${j.end}`;
+  const msg=(j.status==='ok'?`Olá ${j.client}! Lembrete da limpeza de ${when}. Até lá!`:`Olá ${j.client}! Confirmo a limpeza de ${when}. Pode confirmar? Obrigada!`)+'\nCMS Serviços de Limpeza';
   return 'https://wa.me/'+p+'?text='+encodeURIComponent(msg);
 }
 function card(j){
@@ -162,14 +165,16 @@ function card(j){
   <small>${esc(j.who)||'sem pessoa'} · ${eur(j.value)}</small>
   ${clash(j,db.jobs)?'<p class="warn">Atenção: horário sobreposto para a mesma pessoa</p>':''}
   <div class="row">
-  ${j.status==='por'?`<a class="btn on" target="_blank" rel="noopener" href="${wa(j)}">WhatsApp</a><button data-a="ok" data-id="${id}">Confirmou</button>`:''}
-  ${j.status!=='pago'?`<button data-a="pago" data-id="${id}">Recebi</button>`:''}
+  ${j.status==='por'?`<a class="btn on" target="_blank" rel="noopener" href="${wa(j)}">WhatsApp</a><button data-a="ok" data-id="${id}">Cliente confirmou</button>`:''}
+  ${j.status==='ok'?`<a class="btn" target="_blank" rel="noopener" href="${wa(j)}">Lembrete</a>`:''}
+  ${j.status!=='pago'?`<button data-a="pago" data-id="${id}">Marcar paga</button>`:''}
+  ${j.status!=='por'?`<button data-a="undo" data-id="${id}">${j.status==='pago'?'Anular pagamento':'Anular confirmação'}</button>`:''}
   <button data-a="edit" data-id="${id}">Editar</button><button class="del" data-a="del" data-id="${id}">Apagar</button></div></div>`;
 }
 const field=(l,n,type,v,extra='')=>`<label>${l}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
 const views={
   Semana(){
-    const j=db.jobs.find(x=>x.id===editing)||{date:iso(new Date()),start:'09:00',end:'13:00',client:'',who:'',value:''};
+    const j=db.jobs.find(x=>x.id===editing)||{date:monday(new Date())===week?iso(new Date()):week,start:'09:00',end:'13:00',client:'',who:'',value:''};
     const short=d=>new Date(d+'T12:00').toLocaleDateString('pt-PT',{day:'numeric',month:'short'});
     const days=[0,1,2,3,4,5,6].map(i=>day(week,i)),all=db.jobs.filter(x=>days.includes(x.date));
     const por=all.filter(x=>x.status==='por').length,now=iso(new Date());
@@ -191,11 +196,11 @@ const views={
   },
   Caixa(){
     const t=totals(db,month);
-    const moves=[...db.jobs.filter(j=>j.status==='pago'&&j.paidOn.startsWith(month)).map(j=>[j.paidOn,j.client,j.value]),...db.expenses.filter(e=>e.date.startsWith(month)).map(e=>[e.date,e.what,-e.value])].sort();
-    return `<h2>Mês</h2><input type="month" id="month" value="${month}">
-    <div class="tot"><div>Recebido<b>${eur(t.got)}</b></div><div>Despesas<b>${eur(t.out)}</b></div><div>Saldo<b>${eur(t.net)}</b></div><div>Por receber<b>${eur(t.due)}</b></div></div>
+    const moves=[...db.jobs.filter(j=>j.status==='pago'&&j.paidOn.startsWith(month)).map(j=>[j.paidOn,j.client,j.value]),...db.expenses.map((e,i)=>[e.date,e.what,-e.value,i]).filter(m=>m[0].startsWith(month))].sort();
+    return `<h2>Mês</h2><input type="month" id="month" aria-label="Mês" value="${month}">
+    <div class="tot"><div>Recebido<b>${eur(t.got)}</b></div><div>Despesas<b>${eur(t.out)}</b></div><div>Saldo<b>${eur(t.net)}</b></div><div>Por receber (até hoje)<b>${eur(t.due)}</b></div></div>
     <h2>Nova despesa</h2><form id="exp">${field('O quê','what','text','','required')}${field('Dia','date','date',iso(new Date()),'required')}${field('Valor (€)','value','number','','required min="0" step="0.01"')}<button class="on">Guardar</button></form>
-    <h2>Movimentos</h2>${moves.map(([d,n,v])=>`<div class="card">${esc(d.split('-').reverse().join('/'))} · ${esc(n)} <b>${eur(v)}</b></div>`).join('')||'<small>Sem movimentos</small>'}`;
+    <h2>Movimentos</h2>${moves.map(([d,n,v,i])=>`<div class="card move"><span>${esc(d.split('-').reverse().join('/'))} · ${esc(n)} <b>${eur(v)}</b></span>${i===undefined?'':`<button class="del" data-a="delexp" data-i="${i}">Apagar</button>`}</div>`).join('')||'<small>Sem movimentos</small>'}`;
   },
   Cópia(){return '<h2>Cópia de segurança</h2><p>'+(SB_URL?'Os dados ficam na sua conta.':'Os dados ficam só neste aparelho e navegador.')+' Guarde uma cópia todas as semanas.</p><div class="row"><button data-a="export">Guardar cópia</button><label>Repor cópia<input type="file" id="import" accept=".json"></label>'+(SB_URL?'<button data-a="logout">Sair</button>':'')+'</div>'}
 };
@@ -210,8 +215,10 @@ addEventListener('click',e=>{
   const a=t.dataset.a,j=db.jobs.find(x=>x.id===t.dataset.id);
   if(a==='prev'||a==='next'){week=day(week,a==='prev'?-7:7);return render()}
   if(a==='now'){week=monday(new Date());return render()}
-  if(a==='copy'){const n=copyWeek(db.jobs,day(week,-7),week);if(!n.length)return alert('Não há nada novo para copiar.');db.jobs.push(...n)}
+  if(a==='copy'){const n=copyWeek(db.jobs,day(week,-7),week);if(!n.length)return alert('Não há nada novo para copiar.');db.jobs.push(...n);alert(n.length===1?'Copiei 1 limpeza.':'Copiei '+n.length+' limpezas.')}
   if(a==='ok')j.status='ok';
+  if(a==='undo'){j.status=j.status==='pago'?'ok':'por';j.paidOn=''}
+  if(a==='delexp'){const x=db.expenses[t.dataset.i];if(!x||!confirm('Apagar a despesa "'+x.what+'"?'))return;db.expenses.splice(t.dataset.i,1)}
   if(a==='pago'){j.status='pago';j.paidOn=iso(new Date())}
   if(a==='edit'){editing=j.id;render();return scrollTo(0,0)}
   if(a==='del'){if(!confirm('Apagar a limpeza de '+j.client+'?'))return;db.jobs=db.jobs.filter(x=>x!==j)}
@@ -235,7 +242,8 @@ addEventListener('submit',async e=>{
   if(e.target.id==='exp'){db.expenses.push(f);month=f.date.slice(0,7)}
   else{
     if(f.end<=f.start)return alert('A hora de saída tem de ser depois da entrada.');
-    f.client=f.client.trim();db.clients[f.client]??='';
+    f.client=f.client.trim();if(!f.client)return alert('Escreva o nome do cliente.');
+    if(Number(f.value)>100000)return alert('Confirme o valor: é demasiado alto.');db.clients[f.client]??='';
     const old=db.jobs.find(x=>x.id===editing);
     if(old)Object.assign(old,f);else db.jobs.push({...f,id:newId(),status:'por',paidOn:''});
     editing=null;adding=false;week=monday(new Date(f.date+'T12:00'));
@@ -245,7 +253,8 @@ addEventListener('submit',async e=>{
 addEventListener('change',async e=>{
   const t=e.target;
   if(t.id==='month'){month=t.value||month;render()}
-  if(t.dataset.client!==undefined){db.clients[t.dataset.client]=t.value;save()}
+  if(t.dataset.client!==undefined){
+    const v=t.value.trim();if(v&&(/[^\d\s+()-]/.test(v)||v.replace(/\D/g,'').length<9))return alert('Telefone inválido: escreva pelo menos 9 algarismos.');db.clients[t.dataset.client]=t.value;save()}
   if(t.id==='import'&&t.files[0]){
     try{
       const d=JSON.parse(await t.files[0].text());
@@ -258,6 +267,8 @@ function selfTest(){
   const a={id:1,date:'2026-12-21',start:'09:00',end:'11:00',who:'Ana',client:'X',status:'pago',paidOn:'2026-12-21',value:'30'};
   console.assert(clash(a,[{...a,id:2,start:'10:00',end:'12:00'}]),'sobreposição');
   console.assert(!clash(a,[{...a,id:2,start:'11:00',end:'12:00'}]),'seguidas');
+  console.assert(clash(a,[{...a,id:2,who:'Rosa, ana '}]),'equipa');
+  console.assert(!clash(a,[{...a,id:2,who:'Rosa'}]),'outra pessoa');
   console.assert(copyWeek([a],'2026-12-21','2026-12-28')[0].date==='2026-12-28','copiar');
   console.assert(totals({jobs:[a],expenses:[{date:'2026-12-22',value:'5'}]},'2026-12').net===25,'saldo');
 }
