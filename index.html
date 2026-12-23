@@ -7,25 +7,50 @@
 <meta name="apple-mobile-web-app-title" content="Limpezas">
 <title>Agenda de Limpezas</title>
 <style>
-:root{--b:#1d4f91;--l:#eef3f9;--t:#1b2430;--m:#5d6b7c}
+:root{--b:#1d4f91;--l:#eef3f9;--t:#1b2430;--m:#4f5d6e;--line:#c5d1e0;--red:#a4262c;color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.4 system-ui,sans-serif;color:var(--t);background:var(--l)}
+body{margin:0;font:16px/1.45 system-ui,sans-serif;color:var(--t);background:var(--l);accent-color:var(--b);font-variant-numeric:tabular-nums}
 header,main{max-width:760px;margin:auto;padding:12px}
-h1{font-size:1.3rem;margin:4px 0}
-h2{font-size:1rem;margin:18px 0 6px}
+main{padding-bottom:48px}
+h1{font-size:1.35rem;margin:4px 0 10px;color:var(--b)}
+h2{font-size:1rem;margin:22px 0 6px}
+h2::first-letter,summary::first-letter{text-transform:uppercase}
+::selection{background:#cfe0f7}
 nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-button,input,select,.btn{font:inherit;min-height:44px;border-radius:8px;border:1px solid #b9c6d6;padding:6px 12px;background:#fff;color:var(--t)}
-button,.btn{cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
-.on{background:var(--b);border-color:var(--b);color:#fff}
-.card{background:#fff;border-radius:10px;padding:10px 12px;margin:6px 0;border-left:5px solid #d08a00}
-.card.ok{border-color:var(--b)}.card.pago{border-color:#1e7d46}
-.card small{color:var(--m);display:block}
-.warn{color:#a4262c;font-weight:600}
-form{background:#fff;border-radius:10px;padding:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
-label{font-size:.85rem;color:var(--m);display:grid;gap:2px;min-width:0}
-label input{width:100%;min-width:0}
-.tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
-.tot div{background:#fff;border-radius:10px;padding:10px}.tot b{display:block;font-size:1.3rem}
+nav button{flex:1;justify-content:center}
+button,input,select,.btn,summary{font:inherit;min-height:44px;border-radius:8px}
+button,input,select,.btn{border:1px solid var(--line);padding:6px 12px;background:#fff;color:var(--t)}
+button,.btn{cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button:hover,.btn:hover{border-color:var(--b)}
+button:active,.btn:active{background:#dde8f6}
+:focus-visible{outline:3px solid #6a9be0;outline-offset:2px}
+.on,.on:hover{background:var(--b);border-color:var(--b);color:#fff;font-weight:600}
+.on:active{background:#163d70}
+.week{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;text-align:center}
+.week b{font-size:1.1rem}
+.resume{margin:8px 0 12px;color:var(--m);text-align:center}
+details{margin-top:8px}
+summary{cursor:pointer;background:var(--b);color:#fff;font-weight:600;padding:10px 14px;list-style:none;text-align:center}
+summary::-webkit-details-marker{display:none}
+details[open] summary{border-radius:8px 8px 0 0}
+details form{border-radius:0 0 10px 10px}
+.today{color:var(--b);border-bottom:2px solid var(--b);padding-bottom:4px}
+.free{color:var(--m);font-size:.9rem}
+.card{background:#fff;border-radius:10px;padding:12px;margin:8px 0;border:1px solid var(--line)}
+.head{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
+.head b{overflow-wrap:anywhere}
+.card small{color:var(--m);display:block;font-size:.9rem;margin:2px 0 8px}
+.tag{flex:none;font-size:.8rem;font-weight:600;border-radius:99px;padding:2px 10px;background:#ffedc7;color:#6b4200}
+.ok .tag{background:#dde8f6;color:var(--b)}
+.pago .tag{background:#d9f0e2;color:#14592f}
+.del{color:var(--red);border-color:transparent;background:none;margin-left:auto}
+.warn{color:var(--red);font-weight:600}
+form{background:#fff;border-radius:10px;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+form button{grid-column:1/-1}
+label{font-size:.9rem;color:var(--m);display:grid;gap:4px;min-width:0}
+label input{width:100%;min-width:0;color:var(--t);font-size:1rem}
+.tot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.tot div{background:#fff;border-radius:10px;padding:10px}.tot b{display:block;font-size:1.25rem}
 </style>
 </head>
 <body>
@@ -38,7 +63,7 @@ label input{width:100%;min-width:0}
 const KEY='agenda-limpezas-v1';
 let db={jobs:[],clients:{},expenses:[]};
 try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){alert('Não consegui ler os dados guardados. Importe a última cópia.')}
-let tab='Semana',week=monday(new Date()),month=iso(new Date()).slice(0,7),editing=null;
+let tab='Semana',week=monday(new Date()),month=iso(new Date()).slice(0,7),editing=null,adding=false;
 
 function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}
 function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -100,7 +125,7 @@ async function doSync(){
     }
     net='';
   }catch(e){net='Sem ligação: as alterações ficam neste aparelho e seguem depois.'}
-  if(!ses||JSON.stringify([db,net])!==before)render();
+  if(!ses||(JSON.stringify([db,net])!==before&&!document.querySelector('form[data-typed]')))render();
 }
 function save(){
   meta.dirty=true;keep();render();sync();
@@ -112,27 +137,32 @@ function wa(j){
   return 'https://wa.me/'+p+'?text='+encodeURIComponent(msg);
 }
 function card(j){
-  const label={por:'Por confirmar',ok:'Confirmada',pago:'Paga'}[j.status];
-  return `<div class="card ${j.status}"><b>${esc(j.start)}–${esc(j.end)} · ${esc(j.client)}</b>
-  <small>${esc(j.who)||'sem pessoa'} · ${eur(j.value)} · ${label}</small>
-  ${clash(j,db.jobs)?'<div class="warn">Atenção: horário sobreposto para a mesma pessoa</div>':''}
+  const label={por:'Por confirmar',ok:'Confirmada',pago:'Paga'}[j.status],id=esc(j.id);
+  return `<div class="card ${j.status}"><div class="head"><b>${esc(j.start)}–${esc(j.end)} · ${esc(j.client)}</b><span class="tag">${label}</span></div>
+  <small>${esc(j.who)||'sem pessoa'} · ${eur(j.value)}</small>
+  ${clash(j,db.jobs)?'<p class="warn">Atenção: horário sobreposto para a mesma pessoa</p>':''}
   <div class="row">
-  ${j.status==='por'?`<a class="btn" target="_blank" rel="noopener" href="${wa(j)}">WhatsApp</a><button data-a="ok" data-id="${esc(j.id)}">Confirmou</button>`:''}
-  ${j.status!=='pago'?`<button data-a="pago" data-id="${esc(j.id)}">Recebi</button>`:''}
-  <button data-a="edit" data-id="${esc(j.id)}">Editar</button><button data-a="del" data-id="${esc(j.id)}">Apagar</button></div></div>`;
+  ${j.status==='por'?`<a class="btn on" target="_blank" rel="noopener" href="${wa(j)}">WhatsApp</a><button data-a="ok" data-id="${id}">Confirmou</button>`:''}
+  ${j.status!=='pago'?`<button data-a="pago" data-id="${id}">Recebi</button>`:''}
+  <button data-a="edit" data-id="${id}">Editar</button><button class="del" data-a="del" data-id="${id}">Apagar</button></div></div>`;
 }
 const field=(l,n,type,v,extra='')=>`<label>${l}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
 const views={
   Semana(){
     const j=db.jobs.find(x=>x.id===editing)||{date:iso(new Date()),start:'09:00',end:'13:00',client:'',who:'',value:''};
-    let h=`<div class="row"><button data-a="prev">‹ Anterior</button><button data-a="now">Hoje</button><button data-a="next">Seguinte ›</button><button data-a="copy">Copiar semana anterior</button></div>
-    <h2>${editing?'Editar limpeza':'Nova limpeza'}</h2><form id="job">
-    ${field('Cliente','client','text',j.client,'required list="cl"')}${field('Quem vai','who','text',j.who)}${field('Dia','date','date',j.date,'required')}
-    ${field('Das','start','time',j.start,'required')}${field('Às','end','time',j.end,'required')}${field('Valor (€)','value','number',j.value,'min="0" step="0.01"')}
-    <button class="on">Guardar</button></form><datalist id="cl">${Object.keys(db.clients).map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
-    for(let i=0;i<7;i++){
-      const d=day(week,i),list=db.jobs.filter(x=>x.date===d).sort((a,b)=>a.start.localeCompare(b.start));
-      h+=`<h2>${nice(d)}</h2>`+(list.map(card).join('')||'<small>Livre</small>');
+    const short=d=>new Date(d+'T12:00').toLocaleDateString('pt-PT',{day:'numeric',month:'short'});
+    const days=[0,1,2,3,4,5,6].map(i=>day(week,i)),all=db.jobs.filter(x=>days.includes(x.date));
+    const por=all.filter(x=>x.status==='por').length,now=iso(new Date());
+    let h=`<div class="week"><button data-a="prev" aria-label="Semana anterior">‹</button><b>${short(days[0])} – ${short(days[6])}</b><button data-a="next" aria-label="Semana seguinte">›</button></div>
+    <p class="resume">${all.length} ${all.length===1?'limpeza':'limpezas'} · ${eur(all.reduce((t,x)=>t+Number(x.value||0),0))}${por?` · ${por} por confirmar`:''}</p>
+    <div class="row">${days.includes(now)?'':'<button data-a="now">Hoje</button>'}<button data-a="copy">Copiar semana anterior</button></div>
+    <details id="new" ${editing||adding?'open':''}><summary>${editing?'Editar limpeza':'Nova limpeza'}</summary><form id="job">
+    ${field('Cliente','client','text',j.client,'required list="cl"')}${field('Quem vai','who','text',j.who)}${field('Dia','date','date',j.date,'required')}${field('Valor (€)','value','number',j.value,'min="0" step="0.01" inputmode="decimal"')}
+    ${field('Das','start','time',j.start,'required')}${field('Às','end','time',j.end,'required')}
+    <button class="on">Guardar</button></form></details><datalist id="cl">${Object.keys(db.clients).map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
+    for(const d of days){
+      const list=all.filter(x=>x.date===d).sort((a,b)=>a.start.localeCompare(b.start));
+      h+=`<h2${d===now?' class="today"':''}>${nice(d)}${d===now?' · hoje':''}</h2>`+(list.map(card).join('')||'<span class="free">Livre</span>');
     }
     return h;
   },
@@ -156,7 +186,7 @@ function render(){
 }
 addEventListener('click',e=>{
   const t=e.target.closest('[data-tab],[data-a]');if(!t)return;
-  if(t.dataset.tab){tab=t.dataset.tab;editing=null;return render()}
+  if(t.dataset.tab){tab=t.dataset.tab;editing=null;adding=false;return render()}
   const a=t.dataset.a,j=db.jobs.find(x=>x.id===t.dataset.id);
   if(a==='prev'||a==='next'){week=day(week,a==='prev'?-7:7);return render()}
   if(a==='now'){week=monday(new Date());return render()}
@@ -173,6 +203,8 @@ addEventListener('click',e=>{
   }
   save();
 });
+addEventListener('input',e=>{const f=e.target.closest('form');if(f)f.dataset.typed=1});
+addEventListener('toggle',e=>{if(e.target.id==='new')adding=e.target.open},true);
 addEventListener('submit',async e=>{
   e.preventDefault();
   const f=Object.fromEntries(new FormData(e.target));
@@ -186,7 +218,7 @@ addEventListener('submit',async e=>{
     f.client=f.client.trim();db.clients[f.client]??='';
     const old=db.jobs.find(x=>x.id===editing);
     if(old)Object.assign(old,f);else db.jobs.push({...f,id:newId(),status:'por',paidOn:''});
-    editing=null;week=monday(new Date(f.date+'T12:00'));
+    editing=null;adding=false;week=monday(new Date(f.date+'T12:00'));
   }
   save();
 });
